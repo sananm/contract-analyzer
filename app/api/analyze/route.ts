@@ -5,8 +5,6 @@ import { contractAnalysisJsonSchema } from "@/lib/schema";
 import { buildInstructions } from "@/lib/prompt";
 import type { ContractAnalysis } from "@/lib/schema";
 
-export const maxDuration = 60;
-
 const RequestSchema = z.object({
   contractText: z
     .string()
@@ -100,8 +98,8 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
   };
 }
 
+// POST: Create a new analysis run, return runId immediately
 export async function POST(req: NextRequest) {
-  // 1. Parse JSON body
   let body: unknown;
   try {
     body = await req.json();
@@ -112,7 +110,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Validate input
   const parsed = RequestSchema.safeParse(body);
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? "Invalid input";
@@ -124,10 +121,9 @@ export async function POST(req: NextRequest) {
 
   const { contractText } = parsed.data;
 
-  // 3. Stream from Subconscious SDK → stream to client (keeps connection alive)
   try {
     const client = getSubconsciousClient();
-    const subconsciousStream = await client.stream({
+    const run = await client.run({
       engine: "tim-gpt",
       input: {
         instructions: buildInstructions(contractText),
@@ -136,52 +132,53 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Create a ReadableStream that pipes Subconscious deltas to the client
-    const encoder = new TextEncoder();
-    const responseStream = new ReadableStream({
-      async start(controller) {
-        try {
-          let answer = "";
-          for await (const event of subconsciousStream) {
-            if (event.type === "delta") {
-              answer += event.content;
-              // Send a keepalive ping to prevent timeout
-              controller.enqueue(encoder.encode(" "));
-            }
-          }
-
-          // Parse and normalize the final result
-          let raw = JSON.parse(answer);
-          if (raw.answer && typeof raw.answer === "string") {
-            try { raw = JSON.parse(raw.answer); } catch { /* use raw as-is */ }
-          } else if (raw.answer && typeof raw.answer === "object") {
-            raw = raw.answer;
-          }
-          const result = normalizeResponse(raw);
-
-          // Send the actual JSON result as the final chunk
-          controller.enqueue(encoder.encode(JSON.stringify(result)));
-          controller.close();
-        } catch (err) {
-          console.error("Stream processing error:", err);
-          controller.enqueue(encoder.encode(JSON.stringify({
-            error: true, message: "Analysis failed, please try again", code: "sdk_error"
-          })));
-          controller.close();
-        }
-      },
-    });
-
-    return new Response(responseStream, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Transfer-Encoding": "chunked",
-      },
-    });
+    // Returns immediately with runId — no waiting
+    return NextResponse.json({ runId: run.runId });
   } catch (err) {
     console.error("Subconscious SDK error:", err);
     return NextResponse.json(
-      { error: true, message: "Analysis failed, please try again", code: "sdk_error" },
+      { error: true, message: "Failed to start analysis. Please try again.", code: "sdk_error" },
+      { status: 500 }
+    );
+  }
+}
+
+// GET: Poll for run status/result
+export async function GET(req: NextRequest) {
+  const runId = req.nextUrl.searchParams.get("runId");
+  if (!runId) {
+    return NextResponse.json(
+      { error: true, message: "Missing runId", code: "validation_error" },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const client = getSubconsciousClient();
+    const run = await client.get(runId);
+
+    if (run.status === "succeeded" && run.result) {
+      // Parse the answer string
+      let raw: Record<string, unknown>;
+      if (typeof run.result.answer === "string") {
+        raw = JSON.parse(run.result.answer);
+      } else {
+        raw = run.result.answer as unknown as Record<string, unknown>;
+      }
+      const result = normalizeResponse(raw);
+      return NextResponse.json({ status: "succeeded", result });
+    }
+
+    if (run.status === "failed" || run.status === "canceled" || run.status === "timed_out") {
+      return NextResponse.json({ status: "failed" });
+    }
+
+    // Still processing
+    return NextResponse.json({ status: run.status ?? "processing" });
+  } catch (err) {
+    console.error("Poll error:", err);
+    return NextResponse.json(
+      { error: true, message: "Failed to check status", code: "poll_error" },
       { status: 500 }
     );
   }

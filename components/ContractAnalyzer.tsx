@@ -9,6 +9,25 @@ import { ExampleContractButtons } from "./ExampleContractButtons";
 
 type AppState = "idle" | "loading" | "result" | "error";
 
+async function pollForResult(runId: string): Promise<ContractAnalysis> {
+  const maxAttempts = 60; // 3s interval × 60 = 3 minutes max
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const res = await fetch(`/api/analyze?runId=${encodeURIComponent(runId)}`);
+    const data = await res.json();
+
+    if (data.status === "succeeded" && data.result) {
+      return data.result as ContractAnalysis;
+    }
+    if (data.status === "failed") {
+      throw new Error("Analysis failed. Please try again.");
+    }
+    // Otherwise still processing — continue polling
+  }
+  throw new Error("Analysis timed out. Please try a shorter contract.");
+}
+
 export function ContractAnalyzer() {
   const [text, setText] = useState("");
   const [appState, setAppState] = useState<AppState>("idle");
@@ -27,38 +46,27 @@ export function ContractAnalyzer() {
     setErrorMsg("");
 
     try {
-      const res = await fetch("/api/analyze", {
+      // Step 1: Create the run (returns instantly)
+      const createRes = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contractText: text }),
       });
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setErrorMsg(data?.message ?? "Something went wrong. Please try again.");
+      const createData = await createRes.json();
+
+      if (!createRes.ok || createData.error) {
+        setErrorMsg(createData.message ?? "Something went wrong. Please try again.");
         setAppState("error");
         return;
       }
 
-      // Response is streamed: spaces (keepalive) + JSON at the end
-      const rawText = await res.text();
-      const jsonText = rawText.trim();
-      const data = JSON.parse(jsonText);
-
-      if (data.error) {
-        setErrorMsg(data.message ?? "Something went wrong. Please try again.");
-        setAppState("error");
-        return;
-      }
-
-      setResult(data as ContractAnalysis);
+      // Step 2: Poll for result (no timeout issues — each poll is <1s)
+      const analysis = await pollForResult(createData.runId);
+      setResult(analysis);
       setAppState("result");
     } catch (err) {
-      if (err instanceof TypeError && err.message.toLowerCase().includes("network")) {
-        setErrorMsg("Unable to connect. Check your internet connection.");
-      } else {
-        setErrorMsg("Something went wrong. Please try again.");
-      }
+      setErrorMsg(err instanceof Error ? err.message : "Something went wrong. Please try again.");
       setAppState("error");
     }
   }
