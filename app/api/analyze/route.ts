@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
   try {
     const client = getSubconsciousClient();
     const stream = await client.stream({
-      engine: "tim",
+      engine: "tim-gpt",
       input: {
         instructions: buildInstructions(contractText),
         tools: [],
@@ -148,7 +148,13 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse and normalize the response to match our schema
-    const raw = JSON.parse(answer);
+    let raw = JSON.parse(answer);
+    // Stream may return { reasoning, answer } wrapper — unwrap if needed
+    if (raw.answer && typeof raw.answer === "string") {
+      try { raw = JSON.parse(raw.answer); } catch { /* use raw as-is */ }
+    } else if (raw.answer && typeof raw.answer === "object") {
+      raw = raw.answer;
+    }
     const result = normalizeResponse(raw);
     return NextResponse.json(result);
   } catch (err) {
