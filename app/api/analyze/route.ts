@@ -28,7 +28,7 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
     const level = text.toLowerCase().startsWith("high") ? "high"
       : text.toLowerCase().startsWith("medium") ? "medium"
       : "low";
-    const reasoning = text.replace(/^(high|medium|low)\s*[–—-]\s*/i, "");
+    const reasoning = text.replace(/^(high|medium|low)\s*[–—:_-]\s*/i, "");
     overallRisk = { level, reasoning };
   } else if (raw.overallRisk && typeof raw.overallRisk === "object") {
     const obj = raw.overallRisk as Record<string, unknown>;

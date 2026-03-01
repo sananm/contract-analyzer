@@ -6,7 +6,7 @@ When analyzing, you MUST populate ALL of the following fields:
 - summary: write a plain-English summary of what the user is agreeing to (2-4 sentences)
 - clauses: extract ALL notable clauses — for each provide title, originalText (verbatim), plainEnglish explanation, riskLevel, favorability (you/counterparty/balanced), and isRedFlag (true/false)
 - obligations: list obligations for BOTH parties ("you" and "counterparty"), including deadlines where present
-- redFlags: list any high-risk or unusual clauses with severity (high/medium/low) and the clause they reference
+- redFlags: for each red flag, write a detailed description explaining WHY it is risky or unusual (not just the clause name — explain the specific danger to the user), include severity (high/medium/low) and clauseReference (which clause it refers to)
 - missingProtections: list any standard protections expected for this type of contract that are absent
 - negotiationSuggestions: provide specific, actionable suggestions for unfavorable clauses with priority (high/medium/low)
 
