@@ -37,29 +37,29 @@ export async function POST(req: NextRequest) {
 
   const { contractText } = parsed.data;
 
-  // 3. Call Subconscious SDK
+  // 3. Call Subconscious SDK via streaming (much faster than polling)
   try {
     const client = getSubconsciousClient();
-    const run = await client.run({
+    const stream = await client.stream({
       engine: "tim",
       input: {
         instructions: buildInstructions(contractText),
         tools: [],
         answerFormat: contractAnalysisJsonSchema,
       },
-      options: { awaitCompletion: true },
     });
 
-    // 4. Check status before accessing result
-    if (run.status !== "succeeded") {
-      return NextResponse.json(
-        { error: true, message: "Analysis failed, please try again", code: "analysis_failed" },
-        { status: 500 }
-      );
+    // Collect all stream chunks into the full answer
+    let answer = "";
+    for await (const event of stream) {
+      if (event.type === "delta") {
+        answer += event.content;
+      }
     }
 
-    // 5. Return parsed answer — NOT JSON.parse(run.result?.answer)
-    return NextResponse.json(run.result?.answer);
+    // Parse the collected JSON answer
+    const result = JSON.parse(answer);
+    return NextResponse.json(result);
   } catch (err) {
     console.error("Subconscious SDK error:", err);
     return NextResponse.json(
