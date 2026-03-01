@@ -21,26 +21,22 @@ export function AnalysisResults({ analysis }: Props) {
         </span>
       </div>
 
-      {/* Overall risk — most visually prominent */}
-      <RiskScoreCard level={analysis.overallRisk.level} reasoning={analysis.overallRisk.reasoning} />
-
-      {/* Red flags — immediately after risk for maximum impact */}
-      <RedFlagsSection redFlags={analysis.redFlags} />
-
-      {/* Plain-English summary */}
+      {/* 1. Summary */}
       <SummaryCard summary={analysis.summary} />
 
-      {/* Clause breakdown */}
+      {/* 2. Clause breakdown */}
       <section>
         <h2 className="text-base font-semibold text-gray-900 mb-3">Clause Breakdown</h2>
         <ClauseList clauses={analysis.clauses} />
       </section>
 
-      {/* What to negotiate */}
-      <NegotiationSection negotiationSuggestions={analysis.negotiationSuggestions} />
-
-      {/* Missing protections */}
+      {/* 3. Risks */}
+      <RiskScoreCard level={analysis.overallRisk.level} reasoning={analysis.overallRisk.reasoning} />
+      <RedFlagsSection redFlags={analysis.redFlags} />
       <MissingProtectionsSection missingProtections={analysis.missingProtections} />
+
+      {/* 4. What to negotiate */}
+      <NegotiationSection negotiationSuggestions={analysis.negotiationSuggestions} />
 
       {/* Key obligations */}
       <section>
