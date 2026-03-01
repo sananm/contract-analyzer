@@ -4,6 +4,8 @@ import { getSubconsciousClient } from "@/lib/subconscious";
 import { contractAnalysisJsonSchema } from "@/lib/schema";
 import { buildInstructions } from "@/lib/prompt";
 
+export const maxDuration = 60;
+
 const RequestSchema = z.object({
   contractText: z
     .string()
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest) {
   try {
     const client = getSubconsciousClient();
     const run = await client.run({
-      engine: "tim-gpt",
+      engine: "tim",
       input: {
         instructions: buildInstructions(contractText),
         tools: [],
