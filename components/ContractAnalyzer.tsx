@@ -33,14 +33,20 @@ export function ContractAnalyzer() {
         body: JSON.stringify({ contractText: text }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
-        if (res.status === 408 || data?.code === "analysis_failed") {
-          setErrorMsg("Analysis is taking longer than expected. Please try again with a shorter contract.");
-        } else {
-          setErrorMsg(data?.message ?? "Something went wrong. Please try again.");
-        }
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data?.message ?? "Something went wrong. Please try again.");
+        setAppState("error");
+        return;
+      }
+
+      // Response is streamed: spaces (keepalive) + JSON at the end
+      const rawText = await res.text();
+      const jsonText = rawText.trim();
+      const data = JSON.parse(jsonText);
+
+      if (data.error) {
+        setErrorMsg(data.message ?? "Something went wrong. Please try again.");
         setAppState("error");
         return;
       }

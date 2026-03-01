@@ -24,7 +24,6 @@ function parseField<T>(value: unknown, fallback: T): T {
 
 /** Normalize the SDK response to match our ContractAnalysis schema */
 function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
-  // overallRisk might be a string like "High – reason..." or an object
   let overallRisk: ContractAnalysis["overallRisk"];
   if (typeof raw.overallRisk === "string") {
     const text = raw.overallRisk;
@@ -43,7 +42,6 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
     overallRisk = { level: "medium", reasoning: "Unable to determine risk level." };
   }
 
-  // Parse array fields that may come as JSON strings
   const clauses = parseField(raw.clauses, []).map((c: Record<string, unknown>) => ({
     title: String(c.title ?? ""),
     originalText: String(c.originalText ?? ""),
@@ -54,7 +52,6 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
   }));
 
   const obligations = parseField(raw.obligations, []);
-  // obligations might be { you: [], counterparty: [] } instead of array
   let normalizedObligations: ContractAnalysis["obligations"];
   if (Array.isArray(obligations)) {
     normalizedObligations = obligations.map((o: Record<string, unknown>) => ({
@@ -127,10 +124,10 @@ export async function POST(req: NextRequest) {
 
   const { contractText } = parsed.data;
 
-  // 3. Call Subconscious SDK via streaming
+  // 3. Stream from Subconscious SDK → stream to client (keeps connection alive)
   try {
     const client = getSubconsciousClient();
-    const stream = await client.stream({
+    const subconsciousStream = await client.stream({
       engine: "tim-gpt",
       input: {
         instructions: buildInstructions(contractText),
@@ -139,24 +136,48 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Collect all stream chunks into the full answer
-    let answer = "";
-    for await (const event of stream) {
-      if (event.type === "delta") {
-        answer += event.content;
-      }
-    }
+    // Create a ReadableStream that pipes Subconscious deltas to the client
+    const encoder = new TextEncoder();
+    const responseStream = new ReadableStream({
+      async start(controller) {
+        try {
+          let answer = "";
+          for await (const event of subconsciousStream) {
+            if (event.type === "delta") {
+              answer += event.content;
+              // Send a keepalive ping to prevent timeout
+              controller.enqueue(encoder.encode(" "));
+            }
+          }
 
-    // Parse and normalize the response to match our schema
-    let raw = JSON.parse(answer);
-    // Stream may return { reasoning, answer } wrapper — unwrap if needed
-    if (raw.answer && typeof raw.answer === "string") {
-      try { raw = JSON.parse(raw.answer); } catch { /* use raw as-is */ }
-    } else if (raw.answer && typeof raw.answer === "object") {
-      raw = raw.answer;
-    }
-    const result = normalizeResponse(raw);
-    return NextResponse.json(result);
+          // Parse and normalize the final result
+          let raw = JSON.parse(answer);
+          if (raw.answer && typeof raw.answer === "string") {
+            try { raw = JSON.parse(raw.answer); } catch { /* use raw as-is */ }
+          } else if (raw.answer && typeof raw.answer === "object") {
+            raw = raw.answer;
+          }
+          const result = normalizeResponse(raw);
+
+          // Send the actual JSON result as the final chunk
+          controller.enqueue(encoder.encode(JSON.stringify(result)));
+          controller.close();
+        } catch (err) {
+          console.error("Stream processing error:", err);
+          controller.enqueue(encoder.encode(JSON.stringify({
+            error: true, message: "Analysis failed, please try again", code: "sdk_error"
+          })));
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(responseStream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Transfer-Encoding": "chunked",
+      },
+    });
   } catch (err) {
     console.error("Subconscious SDK error:", err);
     return NextResponse.json(
