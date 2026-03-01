@@ -41,11 +41,11 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
   }
 
   const clauses = parseField(raw.clauses, []).map((c: Record<string, unknown>) => ({
-    title: String(c.title ?? ""),
-    originalText: String(c.originalText ?? ""),
-    plainEnglish: String(c.plainEnglish ?? ""),
-    riskLevel: (String(c.riskLevel ?? "medium").toLowerCase()) as "high" | "medium" | "low",
-    favorability: (String(c.favorability ?? "balanced").toLowerCase()) as "you" | "counterparty" | "balanced",
+    title: String(c.title || ""),
+    originalText: String(c.originalText || ""),
+    plainEnglish: String(c.plainEnglish || c.explanation || ""),
+    riskLevel: (String(c.riskLevel || "medium").toLowerCase()) as "high" | "medium" | "low",
+    favorability: (String(c.favorability || "balanced").toLowerCase()) as "you" | "counterparty" | "balanced",
     isRedFlag: Boolean(c.isRedFlag),
   }));
 
@@ -73,16 +73,16 @@ function normalizeResponse(raw: Record<string, unknown>): ContractAnalysis {
   }
 
   const redFlags = parseField(raw.redFlags, []).map((f: Record<string, unknown>) => ({
-    description: String(f.description ?? f.clause ?? ""),
+    description: String(f.description || f.clause || ""),
     severity: (String(f.severity ?? "medium").toLowerCase()) as "high" | "medium" | "low",
-    clauseReference: String(f.clauseReference ?? f.clause ?? ""),
+    clauseReference: String(f.clauseReference || f.clause || ""),
   }));
 
   const missingProtections = parseField(raw.missingProtections, []).map((p: unknown) => String(p));
 
   const negotiationSuggestions = parseField(raw.negotiationSuggestions, []).map((s: Record<string, unknown>) => ({
-    clauseReference: String(s.clauseReference ?? s.clause ?? ""),
-    suggestion: String(s.suggestion ?? ""),
+    clauseReference: String(s.clauseReference || s.clause || ""),
+    suggestion: String(s.suggestion || ""),
     priority: (String(s.priority ?? "medium").toLowerCase()) as "high" | "medium" | "low",
   }));
 
